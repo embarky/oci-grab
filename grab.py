@@ -8,6 +8,7 @@ $GITHUB_OUTPUT when an instance was launched. Any unexpected error
 """
 import os
 import sys
+import time
 
 import oci
 
@@ -75,6 +76,7 @@ def main():
 
     ads = [ad.name for ad in identity.list_availability_domains(compartment).data]
 
+    first_try = True
     for shape, ocpus, mem in SHAPES:
         images = [
             i for i in compute.list_images(
@@ -110,6 +112,9 @@ def main():
                 ),
                 metadata={"ssh_authorized_keys": ssh_key},
             )
+            if not first_try:
+                time.sleep(40)  # avoid "Too many requests for the tenant"
+            first_try = False
             try:
                 inst = compute.launch_instance(details).data
             except oci.exceptions.ServiceError as e:
