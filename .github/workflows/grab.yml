@@ -1,0 +1,61 @@
+name: Grab OCI free instance
+
+on:
+  schedule:
+    - cron: "*/20 * * * *"   # every 20 minutes (GitHub may delay runs)
+  workflow_dispatch: {}       # "Run workflow" button for a manual try
+
+permissions:
+  contents: read
+  issues: write
+  actions: write
+
+concurrency:
+  group: oci-grab
+  cancel-in-progress: false
+
+jobs:
+  grab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - run: pip install -r requirements.txt
+
+      - name: Try to launch
+        id: grab
+        env:
+          OCI_REGION: ap-osaka-1
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+        run: python grab.py
+
+      - name: Notify (open an issue -> GitHub emails you)
+        if: steps.grab.outputs.created == 'true' || steps.grab.outputs.exists == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "✅ Oracle 免费服务器已抢到 / OCI instance ready" \
+            --body "Shape: ${{ steps.grab.outputs.shape }}
+          Public IP: ${{ steps.grab.outputs.ip }}
+          Login: ssh -i ~/.ssh/oracle-vpn.key ubuntu@${{ steps.grab.outputs.ip }}
+
+          This workflow has been disabled automatically." \
+            --assignee "$GITHUB_REPOSITORY_OWNER" || true
+
+      - name: Stop the schedule
+        if: steps.grab.outputs.created == 'true' || steps.grab.outputs.exists == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow disable grab.yml --repo "$GITHUB_REPOSITORY"
