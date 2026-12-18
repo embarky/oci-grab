@@ -2,7 +2,7 @@ name: Grab OCI free instance
 
 on:
   schedule:
-    - cron: "*/20 * * * *"   # every 20 minutes (GitHub may delay runs)
+    - cron: "*/30 * * * *"   # GitHub often runs this much later; each run loops ~50 min
   workflow_dispatch: {}       # "Run workflow" button for a manual try
 
 permissions:
@@ -17,7 +17,7 @@ concurrency:
 jobs:
   grab:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
 
@@ -33,6 +33,8 @@ jobs:
         id: grab
         env:
           OCI_REGION: ap-osaka-1
+          RUN_MINUTES: "50"
+          INTERVAL: "75"
           OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
           OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
           OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
