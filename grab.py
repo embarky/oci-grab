@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep trying to create one Always Free VM.Standard.A1.Flex (2 OCPU / 12 GB) in OCI.
+"""Keep trying to create one Always Free instance in OCI (default: VM.Standard.E2.1.Micro).
 
 Each run loops for RUN_MINUTES, one launch attempt every INTERVAL seconds
 (longer back-off when Oracle answers "Too many requests").
@@ -15,7 +15,11 @@ import oci
 REGION = os.environ.get("OCI_REGION", "ap-osaka-1")
 INSTANCE_NAME = os.environ.get("INSTANCE_NAME", "vpn")
 SUBNET_NAME_PREFIX = os.environ.get("SUBNET_NAME_PREFIX", "public subnet")
-SHAPE, OCPUS, MEMORY_GB = "VM.Standard.A1.Flex", 2, 12
+SHAPE = os.environ.get("SHAPE", "VM.Standard.E2.1.Micro")
+OCPUS = float(os.environ.get("OCPUS", "2"))          # only used for *.Flex shapes
+MEMORY_GB = float(os.environ.get("MEMORY_GB", "12"))  # only used for *.Flex shapes
+IS_FLEX = SHAPE.endswith(".Flex")
+LABEL = f"{SHAPE} {OCPUS:g} OCPU / {MEMORY_GB:g} GB" if IS_FLEX else SHAPE
 RUN_MINUTES = float(os.environ.get("RUN_MINUTES", "50"))
 INTERVAL = int(os.environ.get("INTERVAL", "75"))          # seconds between tries
 BACKOFF_MAX = 300                                          # seconds, after 429s
@@ -87,7 +91,7 @@ def main():
         if "Minimal" not in i.display_name
     ]
     if not images:
-        sys.exit("No Ubuntu 22.04 image found for A1.")
+        sys.exit(f"No Ubuntu 22.04 image found for {SHAPE}.")
     image = images[0]
 
     details = oci.core.models.LaunchInstanceDetails(
@@ -95,8 +99,8 @@ def main():
         compartment_id=compartment,
         display_name=INSTANCE_NAME,
         shape=SHAPE,
-        shape_config=oci.core.models.LaunchInstanceShapeConfigDetails(
-            ocpus=OCPUS, memory_in_gbs=MEMORY_GB),
+        shape_config=(oci.core.models.LaunchInstanceShapeConfigDetails(
+            ocpus=OCPUS, memory_in_gbs=MEMORY_GB) if IS_FLEX else None),
         source_details=oci.core.models.InstanceSourceViaImageDetails(
             image_id=image.id, boot_volume_size_in_gbs=50),
         create_vnic_details=oci.core.models.CreateVnicDetails(
@@ -124,9 +128,9 @@ def main():
             else:
                 raise
         else:
-            log(f"LAUNCHED {SHAPE} {OCPUS} OCPU / {MEMORY_GB} GB: {inst.id}")
+            log(f"LAUNCHED {LABEL}: {inst.id}")
             set_output("created", "true")
-            set_output("shape", f"{SHAPE} {OCPUS} OCPU / {MEMORY_GB} GB")
+            set_output("shape", LABEL)
             finish(compute, network, compartment, inst, subnet)
             return
 
