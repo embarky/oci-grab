@@ -2,8 +2,8 @@ name: Grab OCI free instance
 
 on:
   schedule:
-    - cron: "*/30 * * * *"   # GitHub often runs this much later; each run loops ~50 min
-  workflow_dispatch: {}       # "Run workflow" button for a manual try
+    - cron: "17 * * * *"   # hourly; a run that is still going simply makes the next one wait
+  workflow_dispatch: {}     # "Run workflow" button for a manual try
 
 permissions:
   contents: read
@@ -17,7 +17,7 @@ concurrency:
 jobs:
   grab:
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 355     # GitHub's hard limit for one job is 6 h
     steps:
       - uses: actions/checkout@v4
 
@@ -33,7 +33,7 @@ jobs:
         id: grab
         env:
           OCI_REGION: ap-osaka-1
-          RUN_MINUTES: "50"
+          RUN_MINUTES: "340"
           INTERVAL: "150"
           OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
           OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
@@ -43,21 +43,24 @@ jobs:
         run: python grab.py
 
       - name: Notify (open an issue -> GitHub emails you)
-        if: steps.grab.outputs.created == 'true' || steps.grab.outputs.exists == 'true'
+        if: steps.grab.outputs.created != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          CREATED: ${{ steps.grab.outputs.created }}
+          DONE: ${{ steps.grab.outputs.done }}
         run: |
+          if [ "$DONE" = "true" ]; then NEXT="Both instances exist now, so this workflow has been disabled."; else NEXT="The workflow keeps trying for the other shape."; fi
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "✅ Oracle 免费服务器已抢到 / OCI instance ready" \
-            --body "Shape: ${{ steps.grab.outputs.shape }}
-          Public IP: ${{ steps.grab.outputs.ip }}
-          Login: ssh -i ~/.ssh/oracle-vpn.key ubuntu@${{ steps.grab.outputs.ip }}
+            --body "Launched: $CREATED
 
-          This workflow has been disabled automatically." \
+          The public IP is in the Oracle console (Compute > Instances). It is not posted here because this repository is public.
+
+          $NEXT" \
             --assignee "$GITHUB_REPOSITORY_OWNER" || true
 
       - name: Stop the schedule
-        if: steps.grab.outputs.created == 'true' || steps.grab.outputs.exists == 'true'
+        if: steps.grab.outputs.done == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow disable grab.yml --repo "$GITHUB_REPOSITORY"
