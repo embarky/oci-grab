@@ -69,7 +69,7 @@ def main():
     # 1. IPv6 on the VCN
     if not vcn.ipv6_cidr_blocks:
         log("Adding Oracle-allocated IPv6 prefix to the VCN")
-        net.add_ipv6_vcn_cidr(vcn.id, M.AddVcnIpv6CidrDetails(is_oracle_gua_allocation_enabled=True))
+        net.add_ipv6_vcn_cidr(vcn.id, add_vcn_ipv6_cidr_details=M.AddVcnIpv6CidrDetails(is_oracle_gua_allocation_enabled=True))
         for _ in range(60):
             time.sleep(5)
             vcn = net.get_vcn(vcn.id).data
