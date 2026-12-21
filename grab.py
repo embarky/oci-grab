@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Take turns trying to create Always Free instances in OCI:
-VM.Standard.E2.1.Micro and VM.Standard.A1.Flex (2 OCPU / 12 GB).
+"""Keep trying to create the Always Free instances listed in TARGETS in OCI
+(currently two VM.Standard.E2.1.Micro, the Always Free maximum).
 
-One launch attempt every INTERVAL seconds, alternating between the shapes
-that do not exist yet; longer back-off when Oracle answers "Too many requests".
+One launch attempt every INTERVAL seconds, alternating between the targets
+that do not exist yet (matched by instance name); longer back-off when Oracle answers "Too many requests".
 Each run loops for RUN_MINUTES. Nothing identifying (IP, OCIDs) is printed,
 because this repository is public.
 
 Outputs for the workflow:
-  created  = space-separated labels of shapes launched in this run
-  done     = "true" when every wanted shape now exists
+  created  = labels of instances launched in this run
+  done     = "true" when every wanted instance now exists
 """
 import os
 import sys
@@ -27,7 +27,7 @@ OPEN_PORTS = [("6", 443), ("17", 443)]               # TCP 443 (Reality), UDP 44
 # (instance name, shape, ocpus, memory_gb)
 TARGETS = [
     ("vpn-e2", "VM.Standard.E2.1.Micro", None, None),
-    ("vpn-a1", "VM.Standard.A1.Flex", 2, 12),
+    ("vpn-e2b", "VM.Standard.E2.1.Micro", None, None),
 ]
 LIVE = ("PROVISIONING", "STARTING", "RUNNING", "STOPPED", "STOPPING")
 
@@ -66,12 +66,12 @@ def main():
     network = oci.core.VirtualNetworkClient(config)
     identity = oci.identity.IdentityClient(config)
 
-    existing_shapes = {
-        i.shape for i in oci.pagination.list_call_get_all_results(
+    existing_names = {
+        i.display_name for i in oci.pagination.list_call_get_all_results(
             compute.list_instances, compartment).data
         if i.lifecycle_state in LIVE
     }
-    todo = [t for t in TARGETS if t[1] not in existing_shapes]
+    todo = [t for t in TARGETS if t[0] not in existing_names]
     if not todo:
         log("All wanted instances already exist; nothing to do.")
         set_output("done", "true")
@@ -111,7 +111,7 @@ def main():
             metadata={"ssh_authorized_keys": ssh_key},
         )
 
-    labels = {t[0]: (f"{t[1]} {t[2]} OCPU / {t[3]} GB" if t[2] else t[1]) for t in TARGETS}
+    labels = {t[0]: f"{t[0]} ({t[1]} {t[2]} OCPU / {t[3]} GB)" if t[2] else f"{t[0]} ({t[1]})" for t in TARGETS}
     created = []
     deadline = time.time() + RUN_MINUTES * 60
     wait, attempt, turn = INTERVAL, 0, 0
