@@ -122,22 +122,43 @@ sniff = {"enabled": True, "destOverride": ["http", "tls", "quic"], "metadataOnly
 body = {
     "up": 0, "down": 0, "total": 0, "remark": "osaka-reality", "enable": True, "expiryTime": 0,
     "listen": "", "port": 443, "protocol": "vless",
-    "settings": json.dumps(settings), "streamSettings": json.dumps(stream), "sniffing": json.dumps(sniff),
+    "settings": settings, "streamSettings": stream, "sniffing": sniff,
 }
 root = f"http://127.0.0.1:{port}{base}"
 jar = http.cookiejar.CookieJar()
 op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-r = op.open(root + "login", urllib.parse.urlencode({"username": user, "password": pw}).encode(), timeout=15)
-lr = json.loads(r.read() or b"{}")
+HDR = {"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"}
+
+def call(path, data=None, csrf=None):
+    h = dict(HDR)
+    if csrf: h["X-CSRF-Token"] = csrf
+    if data is not None:
+        h["Content-Type"] = "application/json"
+        data = json.dumps(data).encode()
+    req = urllib.request.Request(root + path, data, h)
+    try:
+        return json.loads(op.open(req, timeout=20).read() or b"{}")
+    except urllib.error.HTTPError as e:
+        return {"success": False, "msg": "HTTP %s on %s" % (e.code, path)}
+
+def token():
+    for p in ("csrf-token", "panel/csrf-token"):
+        r = call(p)
+        if r.get("success") and r.get("obj"):
+            return r["obj"]
+    return None
+
+import urllib.error
+lr = call("login", {"username": user, "password": pw}, token())
 if not lr.get("success"):
     sys.exit("login failed: %s" % lr)
-existing = json.loads(op.open(root + "panel/api/inbounds/list", timeout=15).read())
+t = token()
+existing = call("panel/api/inbounds/list")
 if any(x.get("port") == 443 for x in existing.get("obj") or []):
     print("==> A port-443 inbound already exists in the panel, not adding another")
     sys.exit(0)
-req = urllib.request.Request(root + "panel/api/inbounds/add", json.dumps(body).encode(),
-                             {"Content-Type": "application/json"})
-ar = json.loads(op.open(req, timeout=15).read())
+body["settings"], body["streamSettings"], body["sniffing"] = settings, stream, sniff
+ar = call("panel/api/inbounds/add", body, t)
 if not ar.get("success"):
     sys.exit("add inbound failed: %s" % ar)
 print("==> Reality inbound imported (user 'family')")
